@@ -96,7 +96,11 @@ format_reset_time() {
     [ -z "$iso_str" ] || [ "$iso_str" = "null" ] && return
 
     local epoch
-    epoch=$(iso_to_epoch "$iso_str")
+    if [[ "$iso_str" =~ ^[0-9]+$ ]]; then
+        epoch="$iso_str"
+    else
+        epoch=$(iso_to_epoch "$iso_str")
+    fi
     [ -z "$epoch" ] && return
 
     local result=""
@@ -197,7 +201,7 @@ esac
 
 # ── Line 2-3: Rate limit lines (native, from $input) ──────────────
 rate_lines=""
-
+ 
 five_hour_pct=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
 seven_day_pct=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
 
