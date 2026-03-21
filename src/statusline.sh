@@ -201,16 +201,24 @@ esac
 
 # ── Line 2-3: Rate limit lines (native, from $input) ──────────────
 rate_lines=""
- 
-five_hour_pct=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
-seven_day_pct=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
+cache_file="${TMPDIR:-/tmp}/claude_statusline_ratelimits.json"
+
+rate_limits_raw=$(echo "$input" | jq -r '.rate_limits // empty')
+if [ -n "$rate_limits_raw" ] && [ "$rate_limits_raw" != "null" ]; then
+    echo "$rate_limits_raw" > "$cache_file"
+elif [ -f "$cache_file" ]; then
+    rate_limits_raw=$(cat "$cache_file")
+fi
+
+five_hour_pct=$(echo "$rate_limits_raw" | jq -r '.five_hour.used_percentage // empty' 2>/dev/null)
+seven_day_pct=$(echo "$rate_limits_raw" | jq -r '.seven_day.used_percentage // empty' 2>/dev/null)
 
 if [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; then
     bar_width=10
 
     if [ -n "$five_hour_pct" ]; then
         five_hour_pct=$(printf "%.0f" "$five_hour_pct")
-        five_hour_reset_iso=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
+        five_hour_reset_iso=$(echo "$rate_limits_raw" | jq -r '.five_hour.resets_at // empty' 2>/dev/null)
         five_hour_reset=$(format_reset_time "$five_hour_reset_iso" "time")
         five_hour_bar=$(build_bar "$five_hour_pct" "$bar_width")
         five_hour_pct_color=$(color_for_pct "$five_hour_pct")
@@ -220,7 +228,7 @@ if [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; then
 
     if [ -n "$seven_day_pct" ]; then
         seven_day_pct=$(printf "%.0f" "$seven_day_pct")
-        seven_day_reset_iso=$(echo "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
+        seven_day_reset_iso=$(echo "$rate_limits_raw" | jq -r '.seven_day.resets_at // empty' 2>/dev/null)
         seven_day_reset=$(format_reset_time "$seven_day_reset_iso" "datetime")
         seven_day_bar=$(build_bar "$seven_day_pct" "$bar_width")
         seven_day_pct_color=$(color_for_pct "$seven_day_pct")
