@@ -32,6 +32,35 @@ function fail(msg) {
   console.error(`  ${red}✗${reset} ${msg}`);
 }
 
+function checkClaudeVersion() {
+  const { execSync } = require("child_process");
+  const MIN_VERSION = [2, 1, 80];
+
+  let versionStr;
+  try {
+    versionStr = execSync("claude --version", { encoding: "utf-8" }).trim();
+  } catch {
+    return { ok: false, reason: "claude command not found — is Claude Code installed?" };
+  }
+
+  const match = versionStr.match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!match) {
+    return { ok: false, reason: `Could not parse Claude Code version: "${versionStr}"` };
+  }
+
+  const parts = [+match[1], +match[2], +match[3]];
+  const isOk =
+    parts[0] > MIN_VERSION[0] || // major 版本更大，例如 3.x.x
+    (parts[0] === MIN_VERSION[0] && parts[1] > MIN_VERSION[1]) || // major 相同但 minor 更大，例如 2.2.x
+    (parts[0] === MIN_VERSION[0] && parts[1] === MIN_VERSION[1] && parts[2] >= MIN_VERSION[2]); // major、minor 相同，patch 符合最低要求，例如 2.1.80
+
+  if (!isOk) {
+    return { ok: false, reason: `Claude Code v${parts.join(".")} is too old — v${MIN_VERSION.join(".")}+ required` };
+  }
+
+  return { ok: true };
+}
+
 function checkDeps() {
   const { execSync } = require("child_process");
   const missing = [];
@@ -40,12 +69,6 @@ function checkDeps() {
     execSync("which jq", { stdio: "ignore" });
   } catch {
     missing.push("jq");
-  }
-
-  try {
-    execSync("which curl", { stdio: "ignore" });
-  } catch {
-    missing.push("curl");
   }
 
   try {
@@ -108,6 +131,13 @@ function run() {
   console.log(`  ${dim}─────────────────────${reset}`);
   console.log();
 
+  const claudeCheck = checkClaudeVersion();
+  if (!claudeCheck.ok) {
+    fail(claudeCheck.reason);
+    process.exit(1);
+  }
+  success("Claude Code version OK (v2.1.80+)");
+
   const missing = checkDeps();
   if (missing.length > 0) {
     fail(`Missing required dependencies: ${missing.join(", ")}`);
@@ -117,7 +147,7 @@ function run() {
     }
     process.exit(1);
   }
-  success("Dependencies found (jq, curl, git)");
+  success("Dependencies found (jq, git)");
 
   if (!fs.existsSync(CLAUDE_DIR)) {
     fs.mkdirSync(CLAUDE_DIR, { recursive: true });

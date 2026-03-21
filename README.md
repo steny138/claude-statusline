@@ -9,7 +9,7 @@ Configure your Claude Code statusline to show limits, directory and git info
 Run the command below to set it up
 
 ```bash
-npx @kamranahmedse/claude-statusline
+npx @stenyliu/claude-statusline
 ```
 
 It backups your old status line if any and copies the status line script to `~/.claude/statusline.sh` and configures your Claude Code settings.
@@ -17,8 +17,9 @@ It backups your old status line if any and copies the status line script to `~/.
 ## Requirements
 
 - [jq](https://jqlang.github.io/jq/) — for parsing JSON
-- curl — for fetching rate limit data
 - git — for branch info
+
+> **Note:** Rate limit data (5-hour and 7-day windows) is read directly from the native `rate_limits` field provided by Claude Code v2.1.80+. No OAuth token or extra API calls required.
 
 On macOS:
 
@@ -33,6 +34,10 @@ npx @kamranahmedse/claude-statusline --uninstall
 ```
 
 If you had a previous statusline, it restores it from the backup. Otherwise it removes the script and cleans up your settings.
+
+## Credits
+
+Forked from [kamranahmedse/claude-statusline](https://github.com/kamranahmedse/claude-statusline).
 
 ## License
 
