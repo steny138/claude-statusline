@@ -55,8 +55,8 @@ build_bar() {
     bar_color=$(color_for_pct "$pct")
 
     local filled_str="" empty_str=""
-    for ((i=0; i<filled; i++)); do filled_str+="●"; done
-    for ((i=0; i<empty; i++)); do empty_str+="○"; done
+    for ((i=0; i<filled; i++)); do filled_str+="◆"; done
+    for ((i=0; i<empty; i++)); do empty_str+="◇"; done
 
     printf "${bar_color}${filled_str}${dim}${empty_str}${reset}"
 }
@@ -106,16 +106,16 @@ format_reset_time() {
     local result=""
     case "$style" in
         time)
-            result=$(date -j -r "$epoch" +"%l:%M%p" 2>/dev/null | sed 's/^ //; s/\.//g' | tr '[:upper:]' '[:lower:]')
-            [ -z "$result" ] && result=$(date -d "@$epoch" +"%l:%M%P" 2>/dev/null | sed 's/^ //; s/\.//g')
+            result=$(LC_TIME=C date -j -r "$epoch" +"%H:%M" 2>/dev/null)
+            [ -z "$result" ] && result=$(LC_TIME=C date -d "@$epoch" +"%H:%M" 2>/dev/null)
             ;;
         datetime)
-            result=$(date -j -r "$epoch" +"%b %-d, %l:%M%p" 2>/dev/null | sed 's/  / /g; s/^ //; s/\.//g' | tr '[:upper:]' '[:lower:]')
-            [ -z "$result" ] && result=$(date -d "@$epoch" +"%b %-d, %l:%M%P" 2>/dev/null | sed 's/  / /g; s/^ //; s/\.//g')
+            result=$(LC_TIME=C date -j -r "$epoch" +"%H:%M (%b %-d)" 2>/dev/null | sed 's/  / /g')
+            [ -z "$result" ] && result=$(LC_TIME=C date -d "@$epoch" +"%H:%M (%b %-d)" 2>/dev/null | sed 's/  / /g')
             ;;
         *)
-            result=$(date -j -r "$epoch" +"%b %-d" 2>/dev/null | tr '[:upper:]' '[:lower:]')
-            [ -z "$result" ] && result=$(date -d "@$epoch" +"%b %-d" 2>/dev/null)
+            result=$(LC_TIME=C date -j -r "$epoch" +"%b %-d" 2>/dev/null)
+            [ -z "$result" ] && result=$(LC_TIME=C date -d "@$epoch" +"%b %-d" 2>/dev/null)
             ;;
     esac
     printf "%s" "$result"
@@ -179,29 +179,68 @@ if [ -n "$session_start" ] && [ "$session_start" != "null" ]; then
     fi
 fi
 
-line1="${blue}${model_name}${reset}"
+# 視窗寬度/高度由 Claude Code 透過 COLUMNS / LINES 環境變數帶入 (v2.1.153+)。
+# 取不到時 (0/空) → 走寬版，避免誤判把資訊砍掉。
+term_cols="${COLUMNS:-0}"
+term_lines="${LINES:-0}"
+[[ "$term_cols" =~ ^[0-9]+$ ]] || term_cols=0
+[[ "$term_lines" =~ ^[0-9]+$ ]] || term_lines=0
+
+compact_mode=0
+if { [ "$term_cols" -gt 0 ] && [ "$term_cols" -lt 100 ]; } || \
+   { [ "$term_lines" -gt 0 ] && [ "$term_lines" -lt 25 ]; }; then
+    compact_mode=1
+fi
+
+# 單行模式精簡模型名：移除 " context"、去括號前空格（保留版號前空格）
+# 例：Opus 4.8 (1M context) → Opus 4.8(1M)
+model_display="$model_name"
+if [ "$compact_mode" -eq 1 ]; then
+    model_display=$(printf "%s" "$model_name" | sed -E 's/ context//g; s/ \(/(/g')
+fi
+
+case "$effort" in
+    high|xhigh|max) effort_icon="${magenta}●${reset}" ;;
+    medium)         effort_icon="${blue}◑${reset}" ;;
+    low)            effort_icon="${dim}◔${reset}" ;;
+    *)              effort_icon="${dim}◑${reset}" ;;
+esac
+
+line1="${blue}${model_display}${reset} ${effort_icon}"
 line1+="${sep}"
 line1+="✍️ ${pct_color}${pct_used}%${reset}"
+# prompt cache 冷熱：熱時顯示到期時刻（到期時 Claude Code 會自動重跑本 script 轉為 cold）
+cache_warm=$(echo "$input" | jq -r 'if .prompt_cache.warm == null then empty else .prompt_cache.warm end')
+cache_expires=$(echo "$input" | jq -r '.prompt_cache.expires_at // empty')
+if [ "$cache_warm" = "true" ] && [ -n "$cache_expires" ]; then
+    line1+="${sep}🔥 ${white}$(format_reset_time "$cache_expires" "time")${reset}"
+elif [ "$cache_warm" = "false" ]; then
+    line1+="${sep}${red}❄︎ cold${reset}"
+fi
 line1+="${sep}"
 line1+="${cyan}${dirname}${reset}"
-if [ -n "$git_branch" ]; then
+# 單行模式下分支多半與目錄名重複又過長，僅在寬版顯示分支
+if [ -n "$git_branch" ] && [ "$compact_mode" -ne 1 ]; then
     line1+=" ${green}(${git_branch}${red}${git_dirty}${green})${reset}"
+elif [ -n "$git_dirty" ] && [ "$compact_mode" -eq 1 ]; then
+    # 單行模式仍保留 dirty 標記（不顯示分支名）
+    line1+=" ${red}${git_dirty}${reset}"
 fi
 if [ -n "$session_duration" ]; then
     line1+="${sep}"
     line1+="${dim}⏱ ${reset}${white}${session_duration}${reset}"
 fi
-line1+="${sep}"
-case "$effort" in
-    high)   line1+="${magenta}● ${effort}${reset}" ;;
-    medium) line1+="${dim}◑ ${effort}${reset}" ;;
-    low)    line1+="${dim}◔ ${effort}${reset}" ;;
-    *)      line1+="${dim}◑ ${effort}${reset}" ;;
-esac
 
 # ── Line 2-3: Rate limit lines (native, from $input) ──────────────
 rate_lines=""
+rate_compact=""
 cache_file="${TMPDIR:-/tmp}/claude_statusline_ratelimits.json"
+
+# 使用外部模型 API（自訂 endpoint 或自帶 key）時，訂閱額度不適用 → 不顯示額度行
+if [ -n "$ANTHROPIC_BASE_URL" ] || [ -n "$ANTHROPIC_AUTH_TOKEN" ] || [ -n "$ANTHROPIC_API_KEY" ]; then
+    printf "%b" "$line1"
+    exit 0
+fi
 
 rate_limits_raw=$(echo "$input" | jq -r '.rate_limits // empty')
 if [ -n "$rate_limits_raw" ] && [ "$rate_limits_raw" != "null" ]; then
@@ -213,6 +252,7 @@ fi
 five_hour_pct=$(echo "$rate_limits_raw" | jq -r '.five_hour.used_percentage // empty' 2>/dev/null)
 seven_day_pct=$(echo "$rate_limits_raw" | jq -r '.seven_day.used_percentage // empty' 2>/dev/null)
 
+# rate_compact: 窄/矮視窗單行版用的精簡額度（省略 reset 時間與長條圖）
 if [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; then
     bar_width=10
 
@@ -224,6 +264,7 @@ if [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; then
         five_hour_pct_color=$(color_for_pct "$five_hour_pct")
         five_hour_pct_fmt=$(printf "%3d" "$five_hour_pct")
         rate_lines+="${white}current${reset} ${five_hour_bar} ${five_hour_pct_color}${five_hour_pct_fmt}%${reset} ${dim}⟳${reset} ${white}${five_hour_reset}${reset}"
+        rate_compact+="${sep}${dim}5h${reset} ${five_hour_pct_color}${five_hour_pct}%${reset}"
     fi
 
     if [ -n "$seven_day_pct" ]; then
@@ -235,6 +276,7 @@ if [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; then
         seven_day_pct_fmt=$(printf "%3d" "$seven_day_pct")
         [ -n "$rate_lines" ] && rate_lines+="\n"
         rate_lines+="${white}weekly${reset}  ${seven_day_bar} ${seven_day_pct_color}${seven_day_pct_fmt}%${reset} ${dim}⟳${reset} ${white}${seven_day_reset}${reset}"
+        rate_compact+="${sep}${dim}7d${reset} ${seven_day_pct_color}${seven_day_pct}%${reset}"
     fi
 
     # TODO: extra_usage (付費額外用量) — 原本透過 OAuth API 取得 .extra_usage.is_enabled /
@@ -242,7 +284,15 @@ if [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; then
 fi
 
 # ── Output ──────────────────────────────────────────────
-printf "%b" "$line1"
-[ -n "$rate_lines" ] && printf "\n\n%b" "$rate_lines"
+# compact_mode 已於組 line1 前依 COLUMNS / LINES 判定
+if [ "$compact_mode" -eq 1 ]; then
+    # 窄/矮：全部壓縮成一行
+    printf "%b" "$line1"
+    [ -n "$rate_compact" ] && printf "%b" "$rate_compact"
+else
+    # 寬：維持原本的三行版 (line1 + 兩條長條圖)
+    printf "%b" "$line1"
+    [ -n "$rate_lines" ] && printf "\n\n%b" "$rate_lines"
+fi
 
 exit 0
