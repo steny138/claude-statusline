@@ -141,9 +141,11 @@ else
     pct_used=0
 fi
 
-effort="default"
+# 優先用 stdin 的 effort.level（session 實際值，含中途切換）；
+# 舊版或模型不支援 effort 時無此欄位 → 退回設定檔
+effort=$(echo "$input" | jq -r '.effort.level? // empty' 2>/dev/null)
 settings_path="$HOME/.claude/settings.json"
-if [ -f "$settings_path" ]; then
+if [ -z "$effort" ] && [ -f "$settings_path" ]; then
     effort=$(jq -r '.effortLevel // "default"' "$settings_path" 2>/dev/null)
 fi
 
