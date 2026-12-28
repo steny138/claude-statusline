@@ -1,9 +1,13 @@
 {
   "name": "@stenyliu/claude-statusline",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "A status line for Claude Code CLI showing model, context usage, prompt cache status, rate limits, and more",
   "bin": {
-    "claude-statusline": "./src/install.js"
+    "claude-statusline": "src/install.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/steny138/claude-statusline.git"
   },
   "keywords": [
     "claude",

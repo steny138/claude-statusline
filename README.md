@@ -2,7 +2,7 @@
 
 Configure your Claude Code statusline to show model, context usage, prompt cache status, rate limits, git branch, session time, and more
 
-![demo](./.github/demo.png)
+![demo](https://raw.githubusercontent.com/steny138/claude-statusline/main/.github/demo.png)
 
 ## Features
 
